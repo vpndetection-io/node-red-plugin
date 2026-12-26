@@ -1,0 +1,219 @@
+[
+    {
+        "id": "vpndetection-gate",
+        "type": "tab",
+        "label": "The boathouse gate",
+        "disabled": false,
+        "info": "A sailing club opens its boathouse gate from a web page, /gate. A member at the gate has no reason to come through Tor, so Tor is refused. Somebody on a VPN, or whose lookup got no answer, is asked for the PIN on the keypad. Private relays count as anybody's phone. Put the node that opens your gate after Open."
+    },
+    {
+        "id": "gate-in",
+        "type": "http in",
+        "z": "vpndetection-gate",
+        "name": "",
+        "url": "/gate",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 110,
+        "y": 120,
+        "wires": [
+            [
+                "gate-look"
+            ]
+        ]
+    },
+    {
+        "id": "gate-look",
+        "type": "vpndetection-ip",
+        "z": "vpndetection-gate",
+        "name": "Who is it?",
+        "service": "vpndetection-key",
+        "property": "req.ip",
+        "propertyType": "msg",
+        "target": "visitor",
+        "x": 270,
+        "y": 120,
+        "wires": [
+            [
+                "gate-pick"
+            ]
+        ]
+    },
+    {
+        "id": "gate-pick",
+        "type": "switch",
+        "z": "vpndetection-gate",
+        "name": "Behind what?",
+        "property": "visitor.is_relay ? 'open' : visitor.is_tor ? 'refuse' : visitor.is_vpn ? 'ask' : visitor.is_vpn = false ? 'open' : 'ask'",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "open",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "refuse",
+                "vt": "str"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 3,
+        "x": 450,
+        "y": 120,
+        "wires": [
+            [
+                "gate-open"
+            ],
+            [
+                "gate-refuse"
+            ],
+            [
+                "gate-ask"
+            ]
+        ]
+    },
+    {
+        "id": "gate-open",
+        "type": "change",
+        "z": "vpndetection-gate",
+        "name": "Open",
+        "rules": [
+            {
+                "t": "set",
+                "p": "statusCode",
+                "pt": "msg",
+                "to": "200",
+                "tot": "num"
+            },
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "The gate is opening.",
+                "tot": "str"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 630,
+        "y": 60,
+        "wires": [
+            [
+                "gate-out"
+            ]
+        ]
+    },
+    {
+        "id": "gate-refuse",
+        "type": "change",
+        "z": "vpndetection-gate",
+        "name": "Refuse",
+        "rules": [
+            {
+                "t": "set",
+                "p": "statusCode",
+                "pt": "msg",
+                "to": "403",
+                "tot": "num"
+            },
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "The gate doesn't open through Tor. Use your phone's own connection.",
+                "tot": "str"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 630,
+        "y": 120,
+        "wires": [
+            [
+                "gate-out"
+            ]
+        ]
+    },
+    {
+        "id": "gate-ask",
+        "type": "change",
+        "z": "vpndetection-gate",
+        "name": "Ask",
+        "rules": [
+            {
+                "t": "set",
+                "p": "statusCode",
+                "pt": "msg",
+                "to": "401",
+                "tot": "num"
+            },
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "Type your PIN on the keypad by the gate.",
+                "tot": "str"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 630,
+        "y": 180,
+        "wires": [
+            [
+                "gate-out"
+            ]
+        ]
+    },
+    {
+        "id": "gate-out",
+        "type": "http response",
+        "z": "vpndetection-gate",
+        "name": "",
+        "statusCode": "",
+        "headers": {
+            "cache-control": "no-store"
+        },
+        "x": 810,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "gate-catch",
+        "type": "catch",
+        "z": "vpndetection-gate",
+        "name": "No answer",
+        "scope": [
+            "gate-look"
+        ],
+        "uncaught": false,
+        "x": 440,
+        "y": 240,
+        "wires": [
+            [
+                "gate-ask"
+            ]
+        ]
+    },
+    {
+        "id": "vpndetection-key",
+        "type": "vpndetection-config",
+        "name": "VPNDetection key"
+    }
+]

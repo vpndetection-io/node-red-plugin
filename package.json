@@ -1,0 +1,48 @@
+{
+  "name": "@vpndetection/node-red-vpndetection",
+  "version": "1.0.0",
+  "description": "See in a Node-RED flow what an IP address hides behind: a VPN, Tor, a proxy, a privacy relay or a server.",
+  "keywords": [
+    "node-red",
+    "vpndetection",
+    "vpn-detection",
+    "tor",
+    "proxy-detection",
+    "ip-lookup",
+    "icloud-private-relay",
+    "fraud-prevention"
+  ],
+  "homepage": "https://vpndetection.io",
+  "bugs": {
+    "url": "https://github.com/vpndetection-io/node-red-plugin/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vpndetection-io/node-red-plugin.git"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "VPNDetection",
+    "email": "support@vpndetection.io",
+    "url": "https://vpndetection.io"
+  },
+  "files": [
+    "nodes",
+    "examples"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "vpndetection": "^6.4.1"
+  },
+  "node-red": {
+    "version": ">=4.0.0",
+    "nodes": {
+      "vpndetection": "nodes/vpndetection.js"
+    }
+  }
+}

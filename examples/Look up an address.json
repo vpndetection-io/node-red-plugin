@@ -1,0 +1,157 @@
+[
+    {
+        "id": "vpndetection-one",
+        "type": "tab",
+        "label": "One address",
+        "disabled": false,
+        "info": "Open the ip lookup node and add your VPNDetection key, deploy, then press a button on the left. The answer shows in the debug sidebar."
+    },
+    {
+        "id": "one-vpn",
+        "type": "inject",
+        "z": "vpndetection-one",
+        "name": "Somebody on a VPN",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "45.83.91.1",
+        "payloadType": "str",
+        "x": 160,
+        "y": 80,
+        "wires": [
+            [
+                "one-look"
+            ]
+        ]
+    },
+    {
+        "id": "one-relay",
+        "type": "inject",
+        "z": "vpndetection-one",
+        "name": "An iPhone with Private Relay",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "146.75.128.1",
+        "payloadType": "str",
+        "x": 180,
+        "y": 140,
+        "wires": [
+            [
+                "one-look"
+            ]
+        ]
+    },
+    {
+        "id": "one-tor",
+        "type": "inject",
+        "z": "vpndetection-one",
+        "name": "Somebody on Tor",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "185.220.101.1",
+        "payloadType": "str",
+        "x": 150,
+        "y": 200,
+        "wires": [
+            [
+                "one-look"
+            ]
+        ]
+    },
+    {
+        "id": "one-look",
+        "type": "vpndetection-ip",
+        "z": "vpndetection-one",
+        "name": "",
+        "service": "vpndetection-key",
+        "property": "payload",
+        "propertyType": "msg",
+        "target": "payload",
+        "x": 400,
+        "y": 140,
+        "wires": [
+            [
+                "one-out"
+            ]
+        ]
+    },
+    {
+        "id": "one-out",
+        "type": "debug",
+        "z": "vpndetection-one",
+        "name": "What it hides behind",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 610,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "id": "one-catch",
+        "type": "catch",
+        "z": "vpndetection-one",
+        "name": "No answer",
+        "scope": [
+            "one-look"
+        ],
+        "uncaught": false,
+        "x": 140,
+        "y": 280,
+        "wires": [
+            [
+                "one-why"
+            ]
+        ]
+    },
+    {
+        "id": "one-why",
+        "type": "debug",
+        "z": "vpndetection-one",
+        "name": "Why",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "error.message",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 370,
+        "y": 280,
+        "wires": []
+    },
+    {
+        "id": "vpndetection-key",
+        "type": "vpndetection-config",
+        "name": "VPNDetection key"
+    }
+]

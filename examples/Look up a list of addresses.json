@@ -1,0 +1,73 @@
+[
+    {
+        "id": "vpndetection-list",
+        "type": "tab",
+        "label": "A list",
+        "disabled": false,
+        "info": "A list of addresses goes out as one request and comes back as a list in the same order. That takes a paid plan. With a free key, put a Split node in front of the lookup and it goes one by one."
+    },
+    {
+        "id": "list-in",
+        "type": "inject",
+        "z": "vpndetection-list",
+        "name": "Last night's sign-ups",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "[\"45.83.91.1\",\"146.75.128.1\",\"185.220.101.1\"]",
+        "payloadType": "json",
+        "x": 160,
+        "y": 80,
+        "wires": [
+            [
+                "list-look"
+            ]
+        ]
+    },
+    {
+        "id": "list-look",
+        "type": "vpndetection-ip",
+        "z": "vpndetection-list",
+        "name": "",
+        "service": "vpndetection-key",
+        "property": "payload",
+        "propertyType": "msg",
+        "target": "payload",
+        "x": 360,
+        "y": 80,
+        "wires": [
+            [
+                "list-out"
+            ]
+        ]
+    },
+    {
+        "id": "list-out",
+        "type": "debug",
+        "z": "vpndetection-list",
+        "name": "One answer each",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 560,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "vpndetection-key",
+        "type": "vpndetection-config",
+        "name": "VPNDetection key"
+    }
+]

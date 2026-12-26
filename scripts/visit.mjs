@@ -1,0 +1,90 @@
+// Asks a running Node-RED for lookups over HTTP, and its editor for what a user sees of the package.
+import assert from 'node:assert/strict';
+
+const base = `http://${process.argv[2]}:1880`;
+const api = async () => (await fetch(`http://api-${process.argv[2]}:9001/calls`)).json();
+
+for (let i = 0; ; i++) {
+    const nodes = await fetch(`${base}/nodes`, { headers: { accept: 'application/json' } }).then((res) => res.json()).catch(() => []);
+    const ours = nodes.find((node) => node.module === '@vpndetection/node-red-vpndetection');
+    // The flows start a moment after the editor answers.
+    if (ours !== undefined && (await fetch(`${base}/ip`, { method: 'POST' })).status !== 404) {
+        assert.deepEqual([ours.enabled, ours.err, ours.types.sort()], [true, undefined, ['vpndetection-config', 'vpndetection-ip']]);
+        break;
+    }
+    assert.ok(i < 120, 'Node-RED never loaded the package');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+}
+const ask = async (route, value) => {
+    const res = await fetch(`${base}/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ask: value }) });
+    return { status: res.status, body: await res.json().catch(() => undefined) };
+};
+const failure = async (route, value) => {
+    const { status, body } = await ask(route, value);
+    assert.equal(status, 500, JSON.stringify(body));
+    return body.error;
+};
+
+const google = (await ask('ip', '8.8.8.8')).body;
+assert.deepEqual([google.ip, google.location.country, google.asn.name, google.is_tor, google.is_vpn], ['8.8.8.8', 'US', 'Google LLC', false, false]);
+assert.deepEqual((await ask('beside', '8.8.8.8')).body, { ask: '8.8.8.8', vpndetection: google });
+assert.deepEqual((await ask('fixed', 'anything')).body, google);
+assert.deepEqual((await ask('jsonata', ' 8.8.8.8 , 10.0.0.1')).body, google);
+assert.deepEqual((await ask('ip-env', '8.8.8.8')).body, google);
+assert.equal((await ask('ip', '192.168.1.1')).body.is_bogon, true);
+const list = (await ask('ip-paid', ['8.8.8.8', '45.33.32.9', '171.25.193.25', '8.8.8.8'])).body;
+assert.deepEqual(list.map((one) => [one.ip, one.error ?? one.is_tor]), [['8.8.8.8', false], ['45.33.32.9', 'no answer for this one'], ['171.25.193.25', true], ['8.8.8.8', false]]);
+
+assert.deepEqual((await ask('ip-paid', [])).body, []);
+const gaps = (await ask('ip-paid', ['8.8.8.8', '', null, '171.25.193.25'])).body;
+assert.deepEqual(gaps.map((one) => [one.ip, /holds no IP address/.test(one.error)]), [['8.8.8.8', false], ['', true], [null, true], ['171.25.193.25', false]]);
+assert.match(await failure('beneath', '8.8.8.8'), /msg\.payload\.ask\.vpndetection can't take the answer/);
+assert.match(await failure('ip', ['45.33.32.2', '45.33.32.3']), /paid plan/);
+assert.match(await failure('ip', 'nonsense'), /not a valid IP address/);
+assert.match(await failure('ip', undefined), /holds no IP address/);
+assert.match(await failure('ip-wrong', '8.8.8.8'), /key/);
+assert.match(await failure('ip-empty', '8.8.8.8'), /no API key/);
+assert.match(await failure('ip-none', '8.8.8.8'), /no VPNDetection key/);
+
+// The example flow: a gate that opens for a relay's visitor whatever else the address is, refuses Tor, and asks a VPN's, one
+// nobody could tell of and one whose lookup failed.
+const visit = (ip) => fetch(`${base}/gate`, { headers: { 'x-forwarded-for': ip } }).then(async (res) => [res.status, await res.text()]);
+const [open, asks] = [[200, 'The gate is opening.'], [401, 'Type your PIN on the keypad by the gate.']];
+assert.deepEqual(await visit('8.8.8.8'), open);
+assert.deepEqual(await visit('146.75.128.1'), open);
+assert.equal((await visit('171.25.193.25'))[0], 403);
+for (const ip of ['45.33.32.1', '45.33.32.7', '45.33.32.9']) {
+    assert.deepEqual(await visit(ip), asks, ip);
+}
+
+// A flood of messages is a few lookups at a time, and one address one lookup.
+const before = (await api()).calls.length;
+await Promise.all(Array.from({ length: 80 }, (_, i) => ask('ip', `45.40.1.${(i % 40) + 1}`)));
+const { calls, most } = await api();
+assert.ok(calls.length - before === 40 && most <= 10, `${calls.length - before} lookups, ${most} at once`);
+assert.ok(calls.every((call) => /^vpndetection-node-red\/\d+\.\d+\.\d+ vpndetection-nodejs\/\d/.test(call.agent)), calls[0].agent);
+
+// An API that hangs holds a visitor for two short tries, and not for the SDK's own minute and a half.
+const begun = performance.now();
+assert.deepEqual(await visit('45.33.32.99'), asks);
+assert.ok(performance.now() - begun < 13_000, `held for ${Math.round(performance.now() - begun)} ms`);
+
+// A redeploy sends away the lookups still in line, which take nine seconds in all.
+const already = (await api()).calls.length;
+const flood = Array.from({ length: 300 }, (_, i) => ask('ip', `45.41.${i >> 8}.${i & 255}`).catch(() => undefined));
+await new Promise((resolve) => setTimeout(resolve, 150));
+const reload = await fetch(`${base}/flows`, { method: 'POST', headers: { 'node-red-deployment-type': 'reload', 'content-type': 'application/json' }, body: '[]' });
+assert.equal(reload.status, 204);
+await Promise.race([Promise.all(flood), new Promise((resolve) => setTimeout(resolve, 3000))]);
+const spent = (await api()).calls.length - already;
+assert.ok(spent < 200, `${spent} of 300 lookups went out after all`);
+
+const html = await (await fetch(`${base}/nodes`, { headers: { accept: 'text/html' } })).text();
+assert.ok(html.includes('data-help-name="vpndetection-ip"'));
+assert.equal((await fetch(`${base}/icons/@vpndetection/node-red-vpndetection/vpndetection.svg`)).headers.get('content-type'), 'image/svg+xml');
+// Import > Examples lists each one, by its file's name.
+const examples = await (await fetch(`${base}/library/examples/flows/@vpndetection/node-red-vpndetection/`)).json();
+assert.deepEqual(examples.map((example) => example.fn).sort(), process.argv.slice(3).sort());
+console.log(`${calls.length} lookups, at most ${most} at once`);
+// The requests a redeploy left unanswered would hold this open.
+process.exit(0);
