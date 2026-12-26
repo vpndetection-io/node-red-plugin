@@ -33,6 +33,11 @@ createServer(async (req, res) => {
     const send = (status, answer) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
     if (!['Bearer free', 'Bearer paid'].includes(req.headers.authorization)) {
         send(401, { error: 'this key is not known' });
+    } else if (path === '/45.33.32.98') {
+        res.setHeader('retry-after', '60');
+        send(429, { error: 'too many at once' });
+    } else if (path.startsWith('/45.42.')) {
+        send(500, { error: 'out of order' });
     } else if (path === '/batch') {
         const asked = JSON.parse(body).ips;
         send(req.headers.authorization === 'Bearer paid' ? 200 : 402, req.headers.authorization === 'Bearer paid'

@@ -40,6 +40,7 @@ const gaps = (await ask('ip-paid', ['8.8.8.8', '', null, '171.25.193.25'])).body
 assert.deepEqual(gaps.map((one) => [one.ip, /holds no IP address/.test(one.error)]), [['8.8.8.8', false], ['', true], [null, true], ['171.25.193.25', false]]);
 assert.match(await failure('beneath', '8.8.8.8'), /msg\.payload\.ask\.vpndetection can't take the answer/);
 assert.match(await failure('ip', ['45.33.32.2', '45.33.32.3']), /paid plan/);
+assert.match(await failure('ip', ['192.168.1.1', '45.33.32.2', '45.33.32.3']), /paid plan/, 'a private address is no answer of the API');
 assert.match(await failure('ip', 'nonsense'), /not a valid IP address/);
 assert.match(await failure('ip', undefined), /holds no IP address/);
 assert.match(await failure('ip-wrong', '8.8.8.8'), /key/);
@@ -53,7 +54,7 @@ const [open, asks] = [[200, 'The gate is opening.'], [401, 'Type your PIN on the
 assert.deepEqual(await visit('8.8.8.8'), open);
 assert.deepEqual(await visit('146.75.128.1'), open);
 assert.equal((await visit('171.25.193.25'))[0], 403);
-for (const ip of ['45.33.32.1', '45.33.32.7', '45.33.32.9']) {
+for (const ip of ['45.33.32.1', '45.33.32.7', '45.33.32.9', '192.168.1.9']) {
     assert.deepEqual(await visit(ip), asks, ip);
 }
 
@@ -68,6 +69,34 @@ assert.ok(calls.every((call) => /^vpndetection-node-red\/\d+\.\d+\.\d+ vpndetect
 const begun = performance.now();
 assert.deepEqual(await visit('45.33.32.99'), asks);
 assert.ok(performance.now() - begun < 13_000, `held for ${Math.round(performance.now() - begun)} ms`);
+
+// Told to come back in a minute, a visitor isn't held for it.
+const told = performance.now();
+assert.deepEqual(await visit('45.33.32.98'), asks);
+assert.ok(performance.now() - told < 13_000, `held for ${Math.round(performance.now() - told)} ms`);
+
+// A node taken out of a flow takes its lookups in line with it, though the key's own node goes on.
+const flows = await (await fetch(`${base}/flows`)).json();
+const queued = (await api()).calls.length;
+const mistake = Array.from({ length: 300 }, (_, i) => ask('ip', `45.41.${(i >> 8) + 4}.${i & 255}`).catch(() => undefined));
+await new Promise((resolve) => setTimeout(resolve, 150));
+const deploy = (type, body) => fetch(`${base}/flows`, { method: 'POST', headers: { 'node-red-deployment-type': type, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+assert.equal((await deploy('nodes', flows.filter((node) => node.id !== 'ip-look'))).status, 204);
+await Promise.race([Promise.all(mistake), new Promise((resolve) => setTimeout(resolve, 3000))]);
+const wasted = (await api()).calls.length - queued;
+assert.ok(wasted < 100, `${wasted} of 300 lookups went out for a node that is gone`);
+assert.equal((await ask('ip-env', '8.8.8.8')).status, 200, 'the others go on');
+assert.equal((await deploy('nodes', flows)).status, 204);
+
+// Three requests in a row that fail, and the next are failed at once. What is known already is still answered.
+for (const ip of ['45.42.0.1', '45.42.0.2']) {
+    await ask('ip', ip);
+}
+const resting = performance.now();
+await failure('ip', '45.42.0.3');
+assert.ok(!(await api()).calls.some((call) => call.path === '/45.42.0.3'), 'nothing is asked of an API that is out of order');
+assert.equal((await ask('ip', '8.8.8.8')).status, 200);
+assert.ok(performance.now() - resting < 4000);
 
 // A redeploy sends away the lookups still in line, which take nine seconds in all.
 const already = (await api()).calls.length;

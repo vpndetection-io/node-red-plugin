@@ -4,7 +4,7 @@
         "type": "tab",
         "label": "The boathouse gate",
         "disabled": false,
-        "info": "A sailing club opens its boathouse gate from a web page, /gate. A member at the gate has no reason to come through Tor, so Tor is refused. Somebody on a VPN, or whose lookup got no answer, is asked for the PIN on the keypad. Private relays count as anybody's phone. Put the node that opens your gate after Open."
+        "info": "A sailing club opens its boathouse gate from a web page, /gate. A member at the gate has no reason to come through Tor, so Tor is refused. Somebody on a VPN, or whose lookup got no answer, is asked for the PIN on the keypad. Private relays count as anybody's phone. If everybody is asked, there's a proxy in front of Node-RED: set httpServerOptions' trust proxy in settings.js, so that msg.req.ip is the visitor's address. Put the node that opens your gate after Open."
     },
     {
         "id": "gate-in",
@@ -45,7 +45,7 @@
         "type": "switch",
         "z": "vpndetection-gate",
         "name": "Behind what?",
-        "property": "visitor.is_relay ? 'open' : visitor.is_tor ? 'refuse' : visitor.is_vpn ? 'ask' : visitor.is_vpn = false ? 'open' : 'ask'",
+        "property": "visitor.is_bogon ? 'ask' : visitor.is_relay ? 'open' : visitor.is_tor ? 'refuse' : visitor.is_vpn ? 'ask' : visitor.is_vpn = false ? 'open' : 'ask'",
         "propertyType": "jsonata",
         "rules": [
             {

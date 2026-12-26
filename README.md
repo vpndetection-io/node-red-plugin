@@ -26,12 +26,12 @@ A sailing club has a page that opens the boathouse gate. A member who stands the
 Its **switch** node decides with this expression:
 
 ```text
-visitor.is_relay ? 'open' : visitor.is_tor ? 'refuse' : visitor.is_vpn ? 'ask' : visitor.is_vpn = false ? 'open' : 'ask'
+visitor.is_bogon ? 'ask' : visitor.is_relay ? 'open' : visitor.is_tor ? 'refuse' : visitor.is_vpn ? 'ask' : visitor.is_vpn = false ? 'open' : 'ask'
 ```
 
-The relay is first because a lot of iPhones have iCloud Private Relay on, and those addresses can count as a VPN's or a server's too. The last `'ask'` is for an answer without the flag, which means that nobody checked. If no answer comes at all, the lookup sends nothing on, and the **catch** node asks for the PIN as well.
+The relay comes before the rest because a lot of iPhones have iCloud Private Relay on, and those addresses can count as a VPN's or a server's too. The last `'ask'` is for an answer without the flag, which means that nobody checked. If no answer comes at all, the lookup sends nothing on, and the **catch** node asks for the PIN as well.
 
-With a proxy in front of Node-RED, `msg.req.ip` is the proxy's address until you put `httpServerOptions: { 'trust proxy': 'loopback, uniquelocal' }` in `settings.js`. Those words trust a proxy on the same machine or your own network. If yours is elsewhere, [name its addresses](https://docs.vpndetection.io/get-started/visitor-address?utm_source=readme&utm_medium=referral&utm_campaign=node-red-plugin).
+A private address is asked for the PIN too, because it says nothing about the visitor. If everybody is asked, there's a proxy in front of Node-RED, and `msg.req.ip` is the proxy's address until you put `httpServerOptions: { 'trust proxy': 'loopback, uniquelocal' }` in `settings.js`. Those words trust a proxy on the same machine or your own network. If yours is elsewhere, [name its addresses](https://docs.vpndetection.io/get-started/visitor-address?utm_source=readme&utm_medium=referral&utm_campaign=node-red-plugin).
 
 ## Nodes
 
@@ -70,6 +70,8 @@ A list goes out as one request and comes back in the same order. An address that
 ## When no answer comes
 
 A lookup gets five seconds and one more try. If that fails too, or your [quota](https://docs.vpndetection.io/api/rate-limits?utm_source=readme&utm_medium=referral&utm_campaign=node-red-plugin#past-your-quota) is used up, a **catch** node gets the error. Have one wherever somebody is waiting for a page, or they wait for nothing.
+
+After three failures in a row nothing is asked for half a minute, so an outage doesn't hold everybody up.
 
 Nodes with the same key keep an address's answer for an hour, so a visitor who comes back within it costs no lookup. At most ten lookups run at once, and the rest wait in line.
 
