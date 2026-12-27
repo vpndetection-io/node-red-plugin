@@ -2,6 +2,14 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.0.1 - 2026-12-27
+
+### Fixes
+
+- Fail a lookup in seconds when the API says to wait, and rest until it's back ([`b681931`](https://github.com/vpndetection-io/node-red-plugin/commit/b6819313a03a207f7e6d9742079d2723a87f5704))
+- Hold no list of addresses either when the API says to wait, and count a list that got no answer ([`189b7ef`](https://github.com/vpndetection-io/node-red-plugin/commit/189b7ef0078f8111fe1100c18fdf04148c859299))
+- Say in the example that opens a gate that it judges a proxy it wasn't told about, and may open for everybody ([`76696b8`](https://github.com/vpndetection-io/node-red-plugin/commit/76696b8eb7b9c83ef7009917ad6c1c4b86678efb))
+
 ## 1.0.0 - 2026-12-27
 
 ### Features
