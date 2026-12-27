@@ -41,6 +41,8 @@ assert.deepEqual(gaps.map((one) => [one.ip, /holds no IP address/.test(one.error
 assert.match(await failure('beneath', '8.8.8.8'), /msg\.payload\.ask\.vpndetection can't take the answer/);
 assert.match(await failure('ip', ['45.33.32.2', '45.33.32.3']), /paid plan/);
 assert.match(await failure('ip', ['192.168.1.1', '45.33.32.2', '45.33.32.3']), /paid plan/, 'a private address is no answer of the API');
+const typo = (await ask('ip-paid', ['192.168.1.1', 'nonsense'])).body;
+assert.deepEqual(typo.map((one) => [one.ip, one.error === undefined]), [['192.168.1.1', true], ['nonsense', false]]);
 assert.match(await failure('ip', 'nonsense'), /not a valid IP address/);
 assert.match(await failure('ip', undefined), /holds no IP address/);
 assert.match(await failure('ip-wrong', '8.8.8.8'), /key/);
@@ -65,15 +67,25 @@ const { calls, most } = await api();
 assert.ok(calls.length - before === 40 && most <= 10, `${calls.length - before} lookups, ${most} at once`);
 assert.ok(calls.every((call) => /^vpndetection-node-red\/\d+\.\d+\.\d+ vpndetection-nodejs\/\d/.test(call.agent)), calls[0].agent);
 
-// An API that hangs holds a visitor for two short tries, and not for the SDK's own minute and a half.
+// Beside the rest, since it takes 22 seconds: an API that stalls halfway through each answer hasn't answered, though the start
+// of one always comes after the last failure.
+const stalled = Promise.all([1, 2, 3].map(async (i) => {
+    await new Promise((resolve) => setTimeout(resolve, (i - 1) * 5500));
+    return ask('ip-stalled', `45.43.0.${i}`);
+}));
+
+// An API that hangs holds a visitor for two short tries.
 const begun = performance.now();
 assert.deepEqual(await visit('45.33.32.99'), asks);
 assert.ok(performance.now() - begun < 13_000, `held for ${Math.round(performance.now() - begun)} ms`);
 
-// Told to come back in a minute, a visitor isn't held for it.
+// Told to come back in a minute, nobody is held for it, and nothing is asked until then. What is known is still answered.
 const told = performance.now();
 assert.deepEqual(await visit('45.33.32.98'), asks);
-assert.ok(performance.now() - told < 13_000, `held for ${Math.round(performance.now() - told)} ms`);
+assert.deepEqual(await visit('45.40.2.1'), asks);
+assert.equal((await visit('171.25.193.25'))[0], 403);
+assert.ok(performance.now() - told < 2000, `held for ${Math.round(performance.now() - told)} ms`);
+assert.ok(!(await api()).calls.some((call) => call.path === '/45.40.2.1'), 'nothing is asked of an API that said to wait');
 
 // A node taken out of a flow takes its lookups in line with it, though the key's own node goes on.
 const flows = await (await fetch(`${base}/flows`)).json();
@@ -84,19 +96,27 @@ const deploy = (type, body) => fetch(`${base}/flows`, { method: 'POST', headers:
 assert.equal((await deploy('nodes', flows.filter((node) => node.id !== 'ip-look'))).status, 204);
 await Promise.race([Promise.all(mistake), new Promise((resolve) => setTimeout(resolve, 3000))]);
 const wasted = (await api()).calls.length - queued;
-assert.ok(wasted < 100, `${wasted} of 300 lookups went out for a node that is gone`);
+assert.ok(wasted > 0 && wasted < 50, `${wasted} of 300 lookups went out for a node that is gone`);
 assert.equal((await ask('ip-env', '8.8.8.8')).status, 200, 'the others go on');
 assert.equal((await deploy('nodes', flows)).status, 204);
 
-// Three requests in a row that fail, and the next are failed at once. What is known already is still answered.
-for (const ip of ['45.42.0.1', '45.42.0.2']) {
-    await ask('ip', ip);
+// Three lookups in a row without an answer, and the next fail at once. One address that has none is no outage. The key is one
+// that no later check needs, since it goes on resting.
+for (const i of [1, 1, 1]) {
+    await failure('ip-env', `45.42.0.${i}`);
+}
+assert.equal((await ask('ip-env', '45.40.3.1')).status, 200);
+for (const i of [1, 2, 3]) {
+    await failure('ip-env', `45.42.0.${i}`);
 }
 const resting = performance.now();
-await failure('ip', '45.42.0.3');
-assert.ok(!(await api()).calls.some((call) => call.path === '/45.42.0.3'), 'nothing is asked of an API that is out of order');
-assert.equal((await ask('ip', '8.8.8.8')).status, 200);
-assert.ok(performance.now() - resting < 4000);
+assert.match(await failure('ip-env', '45.42.0.4'), /out of order/);
+assert.ok(!(await api()).calls.some((call) => call.path === '/45.42.0.4'), 'nothing is asked of an API that is out of order');
+assert.equal((await ask('ip-env', '8.8.8.8')).status, 200);
+assert.ok(performance.now() - resting < 500, `failed after ${Math.round(performance.now() - resting)} ms`);
+
+assert.deepEqual((await stalled).map((one) => one.status), [500, 500, 500]);
+await failure('ip-stalled', '8.8.8.8');
 
 // A redeploy sends away the lookups still in line, which take nine seconds in all.
 const already = (await api()).calls.length;
@@ -106,7 +126,7 @@ const reload = await fetch(`${base}/flows`, { method: 'POST', headers: { 'node-r
 assert.equal(reload.status, 204);
 await Promise.race([Promise.all(flood), new Promise((resolve) => setTimeout(resolve, 3000))]);
 const spent = (await api()).calls.length - already;
-assert.ok(spent < 200, `${spent} of 300 lookups went out after all`);
+assert.ok(spent > 0 && spent < 200, `${spent} of 300 lookups went out after all`);
 
 const html = await (await fetch(`${base}/nodes`, { headers: { accept: 'text/html' } })).text();
 assert.ok(html.includes('data-help-name="vpndetection-ip"'));

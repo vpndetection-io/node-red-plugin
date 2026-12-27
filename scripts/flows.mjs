@@ -23,6 +23,7 @@ key('paid', 'paid');
 key('wrong', 'no-such-key');
 key('from-env', '${TEST_KEY}');
 key('empty', '');
+key('stalled', 'free');
 
 flows.push({ id: 'tests', type: 'tab', label: 'Tests' });
 const route = (name, kind, service, more = {}) => {
@@ -41,6 +42,7 @@ route('ip-wrong', 'ip', 'wrong');
 route('ip-empty', 'ip', 'empty');
 route('ip-none', 'ip', 'gone');
 route('ip-env', 'ip', 'from-env');
+route('ip-stalled', 'ip', 'stalled');
 route('beside', 'ip', 'free', { target: 'payload.vpndetection' });
 route('beneath', 'ip', 'free', { target: 'payload.ask.vpndetection' });
 route('fixed', 'ip', 'free', { property: '8.8.8.8', propertyType: 'str' });

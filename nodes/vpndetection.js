@@ -7,11 +7,9 @@ const AT_ONCE = 10;
 // A flow can be holding a visitor's page meanwhile, so a lookup gets this long, twice at most. A list takes longer.
 const TIMEOUT_MS = 5_000;
 const BATCH_TIMEOUT_MS = 30_000;
-// However it goes, a lookup whose turn has come ends by then.
-const LIMIT_MS = 12_000;
-const BATCH_LIMIT_MS = 65_000;
 const REST_AFTER = 3;
 const REST_MS = 30_000;
+const LONGEST_REST_MS = 60_000;
 
 module.exports = (RED) => {
     /** An API key, and the client that every lookup node with that key shares, its answers included. */
@@ -19,15 +17,16 @@ module.exports = (RED) => {
         RED.nodes.createNode(this, config);
         const apiKey = (this.credentials?.apiKey ?? '').trim();
         const inTurn = gate(AT_ONCE);
+        const api = patience();
         let client;
-        /** Runs one lookup of a node's, `look` getting the client. */
-        this.look = async (node, limitMs, look) => {
+        /** Runs one lookup of a node's, `look` getting the client and what a single lookup is asked through. */
+        this.look = async (node, look) => {
             if (apiKey === '') {
                 throw new Error('no API key: set one in the node\'s VPNDetection key');
             }
-            client ??= clientOf(apiKey, config.baseUrl);
+            client ??= clientOf(apiKey, config.baseUrl, api.fetch);
             const shared = await client;
-            return inTurn(() => within(limitMs, look(shared)), node);
+            return inTurn(() => look(shared, api.ask), node);
         };
         /** Takes a node's own lookups out of the line. */
         this.leave = (node, err) => inTurn.leave(node, err);
@@ -36,9 +35,10 @@ module.exports = (RED) => {
     }
     RED.nodes.registerType('vpndetection-config', Service, { credentials: { apiKey: { type: 'password' } } });
 
-    register('vpndetection-ip', async (client, asked) => {
+    register('vpndetection-ip', async (client, asked, ask) => {
         if (!Array.isArray(asked)) {
-            return (await client.lookup(textOf(asked))).raw;
+            const ip = textOf(asked);
+            return (await ask(ip, () => client.lookup(ip))).raw;
         }
         const ips = asked.map((ip) => {
             try {
@@ -48,14 +48,15 @@ module.exports = (RED) => {
             }
         });
         const known = ips.filter((ip) => !(ip instanceof Error));
-        const answers = await client.lookupBatch(known, { timeoutMs: BATCH_TIMEOUT_MS });
+        const answers = await client.lookupBatch(known, { timeoutMs: BATCH_TIMEOUT_MS, retries: 1 });
         const found = ips.map((ip) => (ip instanceof Error ? ip : answers.get(ip)));
-        // One bad address leaves the rest their answers. Where the API answered none, that's the node's own failure, though
-        // the SDK knows a private address by itself.
-        const answered = found.filter((answer) => answer instanceof Error || !answer.isBogon);
-        if (answered.length > 0 && answered.every((answer) => answer instanceof Error)
-            && (answered.length === found.length || known.some((ip) => answers.get(ip) instanceof Error))) {
-            throw known.map((ip) => answers.get(ip)).find((answer) => answer instanceof Error) ?? answered[0];
+        // One bad address leaves the rest their answers. All of them failing is the node's own failure, and so is a request
+        // that failed, though the SDK answers a private address without one.
+        const errors = found.filter((answer) => answer instanceof Error);
+        const failed = errors.find((err) => err.kind !== undefined && (err.kind !== 'bad_request' || err.status === 402));
+        const unasked = found.filter((answer) => answer.isBogon).length;
+        if (errors.length > 0 && errors.length + (failed ? unasked : 0) === found.length) {
+            throw failed ?? errors[0];
         }
         return found.map((answer, i) =>
             (answer instanceof Error ? { ip: asked[i], error: answer.message } : answer.raw));
@@ -81,8 +82,7 @@ module.exports = (RED) => {
                         throw new Error('no VPNDetection key: choose or add one in the node');
                     }
                     const asked = await valueOf(this, config, msg);
-                    const answer = await service.look(this, Array.isArray(asked) ? BATCH_LIMIT_MS : LIMIT_MS,
-                        (client) => look(client, asked));
+                    const answer = await service.look(this, (client, ask) => look(client, asked, ask));
                     // A copy, since the client keeps the answer and a later node may change the message.
                     const target = config.target || 'payload';
                     if (RED.util.setMessageProperty(msg, target, RED.util.cloneMessage(answer), true) === false) {
@@ -109,15 +109,14 @@ module.exports = (RED) => {
     }
 };
 
-async function clientOf(apiKey, baseUrl) {
+async function clientOf(apiKey, baseUrl, send) {
     // The SDK is an ES module, which Node-RED's own loader can't require in every release of Node.js it runs on.
     const { VPNDetection } = await import('vpndetection');
-    const send = restingFetch();
     return new VPNDetection({
         apiKey: apiKey,
         ...(baseUrl ? { baseUrl: baseUrl } : {}),
         timeoutMs: TIMEOUT_MS,
-        retries: 1,
+        retries: 0,
         fetch: (input, init) => {
             const request = new Request(input, init);
             const sdk = request.headers.get('user-agent');
@@ -173,7 +172,64 @@ function gate(limit) {
     return inTurn;
 }
 
-/** The SDK waits as long as the API's `Retry-After` says, or as a list that asked for the same address does. */
+/**
+ * Asks once more where that may help, and then gives up: the SDK would wait as long as a `Retry-After` says. After three
+ * lookups in a row without an answer, or one told to wait, it sends none for a while, so that nobody waits out an outage.
+ */
+function patience() {
+    const unanswered = new Set();
+    let until = 0;
+    let why;
+    const rest = (ms, err) => {
+        until = performance.now() + ms;
+        why = err;
+        unanswered.clear();
+    };
+    const resting = () => performance.now() < until;
+    return {
+        fetch: async (request) => {
+            if (resting()) {
+                throw why;
+            }
+            const res = await fetch(request);
+            // An API that stalls halfway hasn't answered, so the whole of it is read first.
+            await res.clone().arrayBuffer();
+            if (res.status < 500 && res.status !== 429) {
+                unanswered.clear();
+            }
+            return res;
+        },
+        ask: async (what, look) => {
+            for (let tries = 1; ; tries++) {
+                try {
+                    return await within(TIMEOUT_MS + 1000, look());
+                } catch (err) {
+                    if (!err.retryable) {
+                        throw err;
+                    }
+                    if (resting()) {
+                        throw why;
+                    }
+                    const wait = (err.retryAfterSeconds ?? 1) * 1000;
+                    if (tries === 1 && wait <= 1000) {
+                        await new Promise((resolve) => setTimeout(resolve, wait));
+                        continue;
+                    }
+                    // By what was asked, since one address the API has no answer for is no outage.
+                    unanswered.add(what);
+                    if (err.kind === 'rate_limited') {
+                        rest(Math.min(wait, LONGEST_REST_MS), err);
+                    } else if (unanswered.size >= REST_AFTER) {
+                        rest(REST_MS, err);
+                    }
+                    throw err;
+                }
+            }
+        },
+    };
+}
+
+/** A lookup of an address that a list is asking for already waits for the list, which may take a minute. */
 async function within(ms, answer) {
     let timer;
     const late = new Promise((_, reject) => {
@@ -184,35 +240,4 @@ async function within(ms, answer) {
     } finally {
         clearTimeout(timer);
     }
-}
-
-/** A fetch that rests for half a minute after three requests in a row failed, so an outage isn't waited out by each visitor. */
-function restingFetch() {
-    let failures = 0;
-    let rested = 0;
-    const failed = () => {
-        failures++;
-        if (failures >= REST_AFTER) {
-            failures = 0;
-            rested = Date.now() + REST_MS;
-        }
-    };
-    return async (request) => {
-        if (Date.now() < rested) {
-            throw new Error('the last lookups got no answer, so none is made for half a minute');
-        }
-        let res;
-        try {
-            res = await fetch(request);
-        } catch (err) {
-            failed();
-            throw err;
-        }
-        if (res.status >= 500) {
-            failed();
-        } else {
-            failures = 0;
-        }
-        return res;
-    };
 }
