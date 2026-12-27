@@ -31,7 +31,9 @@ visitor.is_bogon ? 'ask' : visitor.is_relay ? 'open' : visitor.is_tor ? 'refuse'
 
 The relay comes before the rest because a lot of iPhones have iCloud Private Relay on, and those addresses can count as a VPN's or a server's too. The last `'ask'` is for an answer without the flag, which means that nobody checked. If no answer comes at all, the lookup sends nothing on, and the **catch** node asks for the PIN as well.
 
-A private address is asked for the PIN too, because it says nothing about the visitor. If everybody is asked, there's a proxy in front of Node-RED, and `msg.req.ip` is the proxy's address until you put `httpServerOptions: { 'trust proxy': 'loopback, uniquelocal' }` in `settings.js`. Those words trust a proxy on the same machine or your own network. If yours is elsewhere, [name its addresses](https://docs.vpndetection.io/get-started/visitor-address?utm_source=readme&utm_medium=referral&utm_campaign=node-red-plugin).
+If nginx, a CDN or another proxy is in front of Node-RED, tell Node-RED about it before you rely on the gate. Until you do, `msg.req.ip` is the proxy's address, and the gate judges the proxy instead of the member. For a proxy on the same machine or your own network, put `httpServerOptions: { 'trust proxy': 'loopback, uniquelocal' }` in `settings.js`. If yours is elsewhere, as a CDN is, [name its addresses](https://docs.vpndetection.io/get-started/visitor-address?utm_source=readme&utm_medium=referral&utm_campaign=node-red-plugin) there.
+
+You'd notice a proxy on your own network, because a private address says nothing about the visitor and everybody is asked for the PIN. You wouldn't notice one with a public address. It looks like any clean visitor, so the gate opens for everybody, Tor included.
 
 ## Nodes
 
