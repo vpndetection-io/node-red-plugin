@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.0.2 - 2026-12-27
+
+### Fixes
+
+- Take vpndetection 6.4.2, which refuses an API address that carries a login, since it can't be sent ([`ee6eff0`](https://github.com/vpndetection-io/node-red-plugin/commit/ee6eff06abe5bdd579dcd9f67ebeb6d37be3da0a))
+
 ## 1.0.1 - 2026-12-27
 
 ### Fixes
