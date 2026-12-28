@@ -2,6 +2,14 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.0.3 - 2026-12-28
+
+### Fixes
+
+- Ask a list's second try for the addresses that got no answer alone. A list of more than 10,000 asked for all of them again ([`ec63717`](https://github.com/vpndetection-io/node-red-plugin/commit/ec637172c96e37f51038193164e4351ad2277fd3))
+- Rest as long as the API last said, where it asked for a longer wait while the nodes were resting already ([`ec63717`](https://github.com/vpndetection-io/node-red-plugin/commit/ec637172c96e37f51038193164e4351ad2277fd3))
+- Take vpndetection 6.5.0, whose answer says how a residential or mobile proxy address matched ([`ec63717`](https://github.com/vpndetection-io/node-red-plugin/commit/ec637172c96e37f51038193164e4351ad2277fd3))
+
 ## 1.0.2 - 2026-12-27
 
 ### Fixes

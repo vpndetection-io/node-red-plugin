@@ -1,6 +1,6 @@
 {
   "name": "@vpndetection/node-red-vpndetection",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "See in a Node-RED flow what an IP address hides behind: a VPN, Tor, a proxy, a privacy relay or a server.",
   "keywords": [
     "node-red",
