@@ -11,6 +11,7 @@ const answers = {
     '/146.75.128.1': lookup('146.75.128.1', { is_relay: true, is_vpn: true }),
     '/45.33.32.7': unsaid,
 };
+const known = (ip) => (ip.startsWith('45.46.') ? lookup(ip) : answers[`/${ip}`]);
 const calls = [];
 let running = 0;
 let most = 0;
@@ -27,7 +28,7 @@ createServer(async (req, res) => {
     for await (const chunk of req) {
         body += chunk;
     }
-    await new Promise((resolve) => setTimeout(resolve, path === '/45.33.32.99' ? 60_000 : (path.startsWith('/45.41.') ? 300 : 20)));
+    await new Promise((resolve) => setTimeout(resolve, path === '/45.33.32.99' ? 60_000 : ({ '/45.47.0.2': 500, '/45.47.0.4': 900 }[path] ?? (path.startsWith('/45.41.') ? 300 : 20))));
     running--;
     calls.push({ path: path, agent: req.headers['user-agent'], body: body });
     const send = (status, answer) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
@@ -36,6 +37,11 @@ createServer(async (req, res) => {
     } else if (path === '/45.33.32.98') {
         res.setHeader('retry-after', '60');
         send(429, { error: 'too many at once' });
+    } else if (/^\/45\.47\.0\.[124]$/.test(path)) {
+        res.setHeader('retry-after', path === '/45.47.0.2' ? '60' : '2');
+        send(429, { error: 'too many at once' });
+    } else if (path === '/batch' && body.includes('"45.46.0.0"')) {
+        send(500, { error: 'out of order' });
     } else if (path.startsWith('/45.42.')) {
         send(500, { error: 'out of order' });
     } else if (path.startsWith('/45.43.')) {
@@ -50,10 +56,10 @@ createServer(async (req, res) => {
     } else if (path === '/batch') {
         const asked = JSON.parse(body).ips;
         send(req.headers.authorization === 'Bearer paid' ? 200 : 402, req.headers.authorization === 'Bearer paid'
-            ? { results: Object.fromEntries(asked.filter((ip) => answers[`/${ip}`]).map((ip) => [ip, answers[`/${ip}`]])),
-                errors: Object.fromEntries(asked.filter((ip) => !answers[`/${ip}`]).map((ip) => [ip, { status: ip === 'nonsense' ? 400 : 500, error: 'no answer for this one' }])) }
+            ? { results: Object.fromEntries(asked.filter((ip) => known(ip)).map((ip) => [ip, known(ip)])),
+                errors: Object.fromEntries(asked.filter((ip) => !known(ip)).map((ip) => [ip, { status: ip === 'nonsense' ? 400 : 500, error: 'no answer for this one' }])) }
             : { error: 'POST /batch needs a paid plan' });
-    } else if (/^\/45\.4[01]\./.test(path)) {
+    } else if (/^\/45\.4[017]\./.test(path)) {
         send(200, lookup(path.slice(1)));
     } else if (answers[path]) {
         send(200, answers[path]);

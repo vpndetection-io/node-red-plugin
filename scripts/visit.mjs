@@ -49,6 +49,20 @@ assert.match(await failure('ip-wrong', '8.8.8.8'), /key/);
 assert.match(await failure('ip-empty', '8.8.8.8'), /no API key/);
 assert.match(await failure('ip-none', '8.8.8.8'), /no VPNDetection key/);
 
+// Told to wait by several lookups that were out together, the key rests for the longest of those waits.
+await Promise.all([1, 2, 4].map((i) => failure('ip-told', `45.47.0.${i}`)));
+await new Promise((resolve) => setTimeout(resolve, 2100));
+await failure('ip-told', '45.47.0.3');
+assert.ok(!(await api()).calls.some((call) => call.path === '/45.47.0.3'), 'nothing is asked while the longer wait runs');
+
+// A list's second try asks for the addresses that got no answer alone, since each one asked for is paid for, even of a
+// list longer than the 10,000 answers the client keeps.
+const big = (await ask('list-big', Array.from({ length: 12_000 }, (_, i) => `45.46.${i >> 8}.${i & 255}`))).body;
+assert.deepEqual([big.length, big.filter((one) => one.error !== undefined).length], [12_000, 1000]);
+const spentOnBig = (await api()).calls.filter((call) => call.path === '/batch' && call.body.includes('"45.46.'))
+    .reduce((sum, call) => sum + JSON.parse(call.body).ips.length, 0);
+assert.equal(spentOnBig, 13_000);
+
 // The example flow: a gate that opens for a relay's visitor whatever else the address is, refuses Tor, and asks a VPN's, one
 // nobody could tell of and one whose lookup failed.
 const visit = (ip) => fetch(`${base}/gate`, { headers: { 'x-forwarded-for': ip } }).then(async (res) => [res.status, await res.text()]);
