@@ -37,7 +37,7 @@
     "access": "public"
   },
   "dependencies": {
-    "vpndetection": "^6.5.0"
+    "vpndetection": "^6.5.1"
   },
   "node-red": {
     "version": ">=4.0.0",
