@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.0.4 - 2026-12-29
+
+### Fixes
+
+- Take vpndetection 6.5.1, which refuses a base URL that has an `@` past its host ([`dfa1b34`](https://github.com/vpndetection-io/node-red-plugin/commit/dfa1b343da95dc7027934161dd2d584857f38c4b))
+
 ## 1.0.3 - 2026-12-28
 
 ### Fixes
