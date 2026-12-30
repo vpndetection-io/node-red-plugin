@@ -125,6 +125,7 @@ for (const i of [1, 2, 3]) {
 }
 assert.equal((await api()).calls.filter((call) => call.body.includes('45.44.2.1"')).length, 2, 'asked once more');
 assert.match(await failure('list-one', ['45.40.9.6']), /out of order/);
+assert.match(await failure('list-one', ['192.168.1.1', '45.40.9.6']), /out of order/, 'a private address is no answer then either');
 assert.ok(!await isAsked('45.40.9.6'), 'nothing is asked past three such lists');
 // An address's own error takes no other's answer along, a private one's included.
 const own = (await ask('ip-paid', ['192.168.1.1', '45.33.32.9'])).body;
