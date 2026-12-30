@@ -2,6 +2,14 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.0.5 - 2026-12-30
+
+### Fixes
+
+- Run five lists at once at most. Ten on an API that hangs held up every other lookup of the key for a minute ([`5700c50`](https://github.com/vpndetection-io/node-red-plugin/commit/5700c50fb8473138025aefe6b054c777ebfab45f))
+- Ask once more for a list that needs only one address from the API, and rest after three such lists without an answer. It took the outage for that address's own error ([`5700c50`](https://github.com/vpndetection-io/node-red-plugin/commit/5700c50fb8473138025aefe6b054c777ebfab45f))
+- README: say that the same address asked about again and again never starts the rest ([`5700c50`](https://github.com/vpndetection-io/node-red-plugin/commit/5700c50fb8473138025aefe6b054c777ebfab45f))
+
 ## 1.0.4 - 2026-12-29
 
 ### Fixes
