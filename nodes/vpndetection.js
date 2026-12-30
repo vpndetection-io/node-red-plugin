@@ -4,29 +4,33 @@ const { version } = require('../package.json');
 
 // How many lookups one key makes at once. A Split node can send a thousand messages in the same moment.
 const AT_ONCE = 10;
+// A list can hold its place for a minute, so the rest of them stay free for a visitor.
+const LISTS_AT_ONCE = 5;
 // A flow can be holding a visitor's page meanwhile, so a lookup gets this long, twice at most. A list takes longer.
 const TIMEOUT_MS = 5_000;
 const BATCH_TIMEOUT_MS = 30_000;
 const REST_AFTER = 3;
 const REST_MS = 30_000;
 const LONGEST_REST_MS = 60_000;
+// The status a request that failed is given, which no address has for an error of its own inside a list's answer.
+const FAILED = 599;
 
 module.exports = (RED) => {
     /** An API key, and the client that every lookup node with that key shares, its answers included. */
     function Service(config) {
         RED.nodes.createNode(this, config);
         const apiKey = (this.credentials?.apiKey ?? '').trim();
-        const inTurn = gate(AT_ONCE);
+        const inTurn = gate(AT_ONCE, LISTS_AT_ONCE);
         const api = patience();
         let client;
         /** Runs one lookup of a node's, `look` getting the client and what a single lookup is asked through. */
-        this.look = async (node, look) => {
+        this.look = async (node, isList, look) => {
             if (apiKey === '') {
                 throw new Error('no API key: set one in the node\'s VPNDetection key');
             }
             client ??= clientOf(apiKey, config.baseUrl, api.fetch);
             const shared = await client;
-            return inTurn(() => look(shared, api.ask), node);
+            return inTurn(() => look(shared, api.ask), node, isList);
         };
         /** Takes a node's own lookups out of the line. */
         this.leave = (node, err) => inTurn.leave(node, err);
@@ -99,7 +103,7 @@ module.exports = (RED) => {
                         throw new Error('no VPNDetection key: choose or add one in the node');
                     }
                     const asked = await valueOf(this, config, msg);
-                    const answer = await service.look(this, (client, ask) => look(client, asked, ask));
+                    const answer = await service.look(this, Array.isArray(asked), (client, ask) => look(client, asked, ask));
                     // A copy, since the client keeps the answer and a later node may change the message.
                     const target = config.target || 'payload';
                     if (RED.util.setMessageProperty(msg, target, RED.util.cloneMessage(answer), true) === false) {
@@ -151,28 +155,40 @@ function textOf(value) {
     return text;
 }
 
-/** Lets `limit` tasks run at once, and the rest wait in line, until the node that sent them, or the key's own, closes. */
-function gate(limit) {
+/**
+ * Lets `limit` tasks run at once, `listLimit` of them lists, and the rest wait in line, until the node that sent them, or the
+ * key's own, closes. A lookup of one address goes past the lists that wait for a list's place.
+ */
+function gate(limit, listLimit) {
     const waiting = [];
     let running = 0;
+    let lists = 0;
     let over = null;
-    const inTurn = async (task, owner) => {
+    const fits = (isList) => running < limit && (!isList || lists < listLimit);
+    const enter = (isList) => {
+        running++;
+        lists += isList ? 1 : 0;
+    };
+    const inTurn = async (task, owner, isList) => {
         if (over !== null) {
             throw over;
         }
-        if (running < limit) {
-            running++;
+        if (fits(isList)) {
+            enter(isList);
         } else {
-            await new Promise((resolve, reject) => waiting.push({ owner: owner, go: resolve, leave: reject }));
+            await new Promise((resolve, reject) => waiting.push({ owner: owner, isList: isList, go: resolve, leave: reject }));
         }
         try {
             return await task();
         } finally {
-            const next = waiting.shift();
-            if (next === undefined) {
-                running--;
-            } else {
-                next.go();
+            running--;
+            lists -= isList ? 1 : 0;
+            const next = waiting.findIndex((one) => fits(one.isList));
+            if (next !== -1) {
+                const [one] = waiting.splice(next, 1);
+                // Its place is taken before it starts, or a lookup that comes in between could take it too.
+                enter(one.isList);
+                one.go();
             }
         }
     };
@@ -211,7 +227,11 @@ function patience() {
             const res = await fetch(request);
             // An API that stalls halfway hasn't answered, nor has the page of a proxy in front of it, so all of it is read first.
             const text = await res.clone().text();
-            if (res.status < 500 && res.status !== 429 && isJson(text)) {
+            const answer = parsed(text);
+            if (res.status >= 500 || (res.ok && answer === undefined)) {
+                return Response.json({ error: answer?.error || `no answer from the API, status ${res.status}` }, { status: FAILED });
+            }
+            if (res.status !== 429 && answer !== undefined) {
                 unanswered.clear();
             }
             return res;
@@ -252,7 +272,8 @@ function patience() {
 
 /**
  * The error of a list's request that failed. The SDK gives it to every address of that request, and an address's own error
- * to that one alone, which is only ever the address's fault or the server's.
+ * to that one alone, which is only ever the address's fault or the server's: `patience` gives a request that failed a status
+ * no address has.
  */
 function failedRequest(answers) {
     const seen = new Set();
@@ -260,7 +281,7 @@ function failedRequest(answers) {
         if (!(answer instanceof Error)) {
             continue;
         }
-        const isOwn = answer.kind === undefined || answer.kind === 'server_error'
+        const isOwn = answer.kind === undefined || (answer.kind === 'server_error' && answer.status !== FAILED)
             || (answer.kind === 'bad_request' && answer.status !== 402);
         if (!isOwn || seen.has(answer)) {
             return answer;
@@ -270,12 +291,12 @@ function failedRequest(answers) {
     return undefined;
 }
 
-function isJson(text) {
+/** The JSON in `text`, or undefined where it holds none. */
+function parsed(text) {
     try {
-        JSON.parse(text);
-        return true;
+        return JSON.parse(text);
     } catch {
-        return false;
+        return undefined;
     }
 }
 

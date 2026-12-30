@@ -73,9 +73,9 @@ A list goes out as one request and comes back in the same order. An address that
 
 A lookup gets five seconds and one more try. If that fails too, or your [quota](https://docs.vpndetection.io/api/rate-limits?utm_source=readme&utm_medium=referral&utm_campaign=node-red-plugin#past-your-quota) is used up, a **catch** node gets the error. Have one wherever somebody is waiting for a page, or they wait for nothing.
 
-After three lookups in a row without an answer nothing is asked for half a minute, so an outage doesn't hold everybody up. If the API says to wait, nothing is asked until then, for a minute at most.
+After three different lookups in a row without an answer nothing is asked for half a minute, so an outage doesn't hold everybody up. The same address over and over counts once, since it may be the only one the API can't answer. If the API says to wait, nothing is asked until then, for a minute at most.
 
-Nodes with the same key keep an address's answer for an hour, so a visitor who comes back within it costs no lookup. At most ten lookups run at once, and the rest wait in line.
+Nodes with the same key keep an address's answer for an hour, so a visitor who comes back within it costs no lookup. At most ten lookups run at once, no more than five of them lists, and the rest wait in line.
 
 ## Where your key goes, and what else does
 

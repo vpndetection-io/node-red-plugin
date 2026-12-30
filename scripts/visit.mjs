@@ -81,6 +81,15 @@ const { calls, most } = await api();
 assert.ok(calls.length - before === 40 && most <= 10, `${calls.length - before} lookups, ${most} at once`);
 assert.ok(calls.every((call) => /^vpndetection-node-red\/\d+\.\d+\.\d+ vpndetection-nodejs\/\d/.test(call.agent)), calls[0].agent);
 
+// Lists on an API that hangs leave a visitor's lookup a place, and the lists past the fifth wait for one of the five.
+for (let i = 1; i <= 12; i++) {
+    ask('list-hung', [`45.48.0.${i}`, `45.48.1.${i}`]).catch(() => undefined);
+}
+await new Promise((resolve) => setTimeout(resolve, 300));
+const past = performance.now();
+assert.equal((await ask('list-hung', '45.40.4.1')).status, 200);
+assert.ok(performance.now() - past < 2000, `held behind the lists for ${Math.round(performance.now() - past)} ms`);
+
 // Beside the rest, since it takes 22 seconds: an API that stalls halfway through each answer hasn't answered, though the start
 // of one always comes after the last failure.
 const stalled = Promise.all([1, 2, 3].map(async (i) => {
@@ -110,6 +119,13 @@ for (const i of [1, 2, 3]) {
 }
 assert.match(await failure('list-out', ['45.40.9.4', '45.40.9.5']), /out of order/);
 assert.ok(!await isAsked('45.40.9.4'), 'no list is asked for of an API that is out of order');
+// A list that needs one address from the API is such a list as well: it gets a second try, and three of them are an outage.
+for (const i of [1, 2, 3]) {
+    assert.match(await failure('list-one', ['192.168.1.1', `45.44.2.${i}`]), /out of order/);
+}
+assert.equal((await api()).calls.filter((call) => call.body.includes('45.44.2.1"')).length, 2, 'asked once more');
+assert.match(await failure('list-one', ['45.40.9.6']), /out of order/);
+assert.ok(!await isAsked('45.40.9.6'), 'nothing is asked past three such lists');
 // An address's own error takes no other's answer along, a private one's included.
 const own = (await ask('ip-paid', ['192.168.1.1', '45.33.32.9'])).body;
 assert.deepEqual(own.map((one) => [one.ip, one.error ?? one.is_bogon]), [['192.168.1.1', true], ['45.33.32.9', 'no answer for this one']]);

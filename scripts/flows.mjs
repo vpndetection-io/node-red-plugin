@@ -29,6 +29,8 @@ key('list-wait', 'paid');
 key('list-out', 'paid');
 key('told', 'free');
 key('list-big', 'paid');
+key('list-one', 'paid');
+key('list-hung', 'paid');
 
 flows.push({ id: 'tests', type: 'tab', label: 'Tests' });
 const route = (name, kind, service, more = {}) => {
@@ -53,6 +55,8 @@ route('list-wait', 'ip', 'list-wait');
 route('list-out', 'ip', 'list-out');
 route('ip-told', 'ip', 'told');
 route('list-big', 'ip', 'list-big');
+route('list-one', 'ip', 'list-one');
+route('list-hung', 'ip', 'list-hung');
 route('beside', 'ip', 'free', { target: 'payload.vpndetection' });
 route('beneath', 'ip', 'free', { target: 'payload.ask.vpndetection' });
 route('fixed', 'ip', 'free', { property: '8.8.8.8', propertyType: 'str' });

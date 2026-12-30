@@ -28,7 +28,7 @@ createServer(async (req, res) => {
     for await (const chunk of req) {
         body += chunk;
     }
-    await new Promise((resolve) => setTimeout(resolve, path === '/45.33.32.99' ? 60_000 : ({ '/45.47.0.2': 500, '/45.47.0.4': 900 }[path] ?? (path.startsWith('/45.41.') ? 300 : 20))));
+    await new Promise((resolve) => setTimeout(resolve, path === '/45.33.32.99' || body.includes('"45.48.') ? 60_000 : ({ '/45.47.0.2': 500, '/45.47.0.4': 900 }[path] ?? (path.startsWith('/45.41.') ? 300 : 20))));
     running--;
     calls.push({ path: path, agent: req.headers['user-agent'], body: body });
     const send = (status, answer) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
@@ -51,7 +51,7 @@ createServer(async (req, res) => {
     } else if (path === '/batch' && body.includes('45.44.0.1"')) {
         res.setHeader('retry-after', '60');
         send(429, { error: 'too many lists at once' });
-    } else if (path === '/batch' && body.includes('45.44.1.')) {
+    } else if (path === '/batch' && /"45\.44\.[12]\./.test(body)) {
         send(500, { error: 'out of order' });
     } else if (path === '/batch') {
         const asked = JSON.parse(body).ips;
